@@ -36,7 +36,6 @@ pipeline {
                         export NAMESPACE=staging
                         export DNS_NAME=rag-staging.verven.lab
                         envsubst < k8s/deployment.yaml | kubectl apply -f -
-                        envsubst < k8s/ingress.yaml | kubectl apply -f -
                     """
                 }
             }
@@ -58,7 +57,6 @@ pipeline {
                         export NAMESPACE=production
                         export DNS_NAME=rag-prod.verven.lab
                         envsubst < k8s/deployment.yaml | kubectl apply -f -
-                        envsubst < k8s/ingress.yaml | kubectl apply -f -
                     """
                 }
             }
