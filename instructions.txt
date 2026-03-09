@@ -1,0 +1,5 @@
+How to Run the Whole Program
+Start Backend: In Terminal 1, run python main.py. (Wait for the "Uvicorn running" message).
+Start Frontend: In Terminal 2, run streamlit run ui.py.
+Upload: Go to the browser window that opened, use the sidebar to upload your verventech_courses.pdf, and hit "Process."
+Chat: Type "Where is the Srinagar campus?" and watch the LLM reason using the data you just uploaded.
