@@ -1,0 +1,6 @@
+# DVC will ignore these paths when collecting files for tracking
+.git
+.gitignore
+__pycache__
+.venv
+*.pyc

@@ -1,135 +1,221 @@
+# =============================================================================
+# k8s/deployment.yaml — Kubernetes Manifests for RAG PDF MLOps
+# =============================================================================
+# Deployed via envsubst in the Jenkinsfile.  Variables:
+#   ${NAMESPACE}    — target namespace (staging / production)
+#   ${TAG}          — Docker image tag (Jenkins BUILD_NUMBER)
+#   ${DNS_NAME}     — Ingress hostname
+#   ${OLLAMA_HOST}  — Ollama service URL
+# =============================================================================
+
+# ── ConfigMap ────────────────────────────────────────────────────────────────
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: rag-app-config
+  name: rag-mlops-config
   namespace: ${NAMESPACE}
 data:
-  BACKEND_URL: "http://verventech-backend:8000"
+  OLLAMA_HOST: "${OLLAMA_HOST}"
+
 ---
-apiVersion: v1
-kind: Secret
-metadata:
-  name: rag-app-secrets
-  namespace: ${NAMESPACE}
-type: Opaque
-stringData:
-  GROQ_API_KEY: "${GROQ_API_KEY}"
----
+# ── PersistentVolumeClaim for ChromaDB ───────────────────────────────────────
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: rag-app-db-pvc
+  name: rag-chromadb-pvc
   namespace: ${NAMESPACE}
 spec:
   accessModes:
     - ReadWriteOnce
-  storageClassName: local-path # K3s default storage class
+  storageClassName: local-path
   resources:
     requests:
-      storage: 2Gi
+      storage: 5Gi
+
 ---
+# ── RAG API Deployment ──────────────────────────────────────────────────────
+# Scheduled on the GPU worker node (RTX 3090) because:
+#   1. SentenceTransformers embedding runs on GPU for fast vector creation
+#   2. Co-located with Ollama for low-latency LLM inference
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: rag-app-backend
+  name: rag-api
   namespace: ${NAMESPACE}
+  labels:
+    app: rag-api
+    version: v${TAG}
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: rag-app-backend
+      app: rag-api
   template:
     metadata:
       labels:
-        app: rag-app-backend
+        app: rag-api
+        version: v${TAG}
     spec:
+      # Pin to the GPU worker node
       nodeSelector:
-        nvidia.com/gpu: "true" # Force backend to the GPU server
+        nvidia.com/gpu: "true"
+
       containers:
-      - name: rag-backend
-        image: verventech/rag-backend:v${TAG}
-        ports:
-        - containerPort: 8000
-        env:
-        - name: GROQ_API_KEY
-          valueFrom:
-            secretKeyRef:
-              name: rag-app-secrets
-              key: GROQ_API_KEY
-        resources:
-          limits:
-            nvidia.com/gpu: 1 # Request the GPU
-        volumeMounts:
-        - name: db-storage
-          mountPath: /app/verventech_db
+        - name: rag-api
+          image: verventech/rag-api:v${TAG}
+          ports:
+            - containerPort: 8000
+              name: http
+          env:
+            - name: OLLAMA_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: rag-mlops-config
+                  key: OLLAMA_HOST
+          resources:
+            requests:
+              memory: "2Gi"
+              cpu: "500m"
+            limits:
+              memory: "4Gi"
+              cpu: "2000m"
+              nvidia.com/gpu: 1
+          volumeMounts:
+            - name: chromadb-storage
+              mountPath: /app/data/processed/chromadb
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 30
+            periodSeconds: 15
+
       volumes:
-      - name: db-storage
-        persistentVolumeClaim:
-          claimName: rag-app-db-pvc
+        - name: chromadb-storage
+          persistentVolumeClaim:
+            claimName: rag-chromadb-pvc
+
 ---
+# ── RAG API Service ─────────────────────────────────────────────────────────
 apiVersion: v1
 kind: Service
 metadata:
-  name: verventech-backend
+  name: rag-api-service
   namespace: ${NAMESPACE}
 spec:
   type: ClusterIP
   selector:
-    app: rag-app-backend
+    app: rag-api
   ports:
-  - port: 8000
-    targetPort: 8000
+    - port: 8000
+      targetPort: 8000
+      name: http
+
 ---
+# ── MLflow Deployment ───────────────────────────────────────────────────────
+# MLflow runs on the master (Intel NUC) — no GPU needed for the tracking server
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: rag-app-frontend
+  name: mlflow-server
   namespace: ${NAMESPACE}
+  labels:
+    app: mlflow
 spec:
   replicas: 1
   selector:
     matchLabels:
-      app: rag-app-frontend
+      app: mlflow
   template:
     metadata:
       labels:
-        app: rag-app-frontend
+        app: mlflow
     spec:
       containers:
-      - name: rag-frontend
-        image: verventech/rag-frontend:v${TAG}
-        ports:
-        - containerPort: 8501
+        - name: mlflow
+          image: ghcr.io/mlflow/mlflow:v2.16.0
+          args:
+            - "mlflow"
+            - "server"
+            - "--host"
+            - "0.0.0.0"
+            - "--port"
+            - "5000"
+            - "--backend-store-uri"
+            - "sqlite:///mlflow/mlflow.db"
+            - "--default-artifact-root"
+            - "/mlflow/artifacts"
+          ports:
+            - containerPort: 5000
+          volumeMounts:
+            - name: mlflow-data
+              mountPath: /mlflow
+      volumes:
+        - name: mlflow-data
+          persistentVolumeClaim:
+            claimName: mlflow-pvc
+
 ---
+# ── MLflow PVC ──────────────────────────────────────────────────────────────
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mlflow-pvc
+  namespace: ${NAMESPACE}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-path
+  resources:
+    requests:
+      storage: 5Gi
+
+---
+# ── MLflow Service ──────────────────────────────────────────────────────────
 apiVersion: v1
 kind: Service
 metadata:
-  name: verventech-frontend
+  name: mlflow-service
   namespace: ${NAMESPACE}
 spec:
-  type: ClusterIP # Changed from NodePort to use Ingress
+  type: ClusterIP
   selector:
-    app: rag-app-frontend
+    app: mlflow
   ports:
-  - port: 8501
-    targetPort: 8501
+    - port: 5000
+      targetPort: 5000
+
 ---
+# ── Ingress ─────────────────────────────────────────────────────────────────
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
-  name: rag-ingress
+  name: rag-mlops-ingress
   namespace: ${NAMESPACE}
   annotations:
     traefik.ingress.kubernetes.io/router.entrypoints: web
 spec:
   rules:
-  - host: ${DNS_NAME}
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: verventech-frontend
-            port:
-              number: 8501
+    - host: ${DNS_NAME}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: rag-api-service
+                port:
+                  number: 8000
+          - path: /mlflow
+            pathType: Prefix
+            backend:
+              service:
+                name: mlflow-service
+                port:
+                  number: 5000

@@ -1,0 +1,22 @@
+[
+  {
+    "question": "What courses does Verventech offer at the Srinagar campus?",
+    "ground_truth": "Verventech offers DevOps, Cloud Computing, and Full-Stack Development courses at its Srinagar campus."
+  },
+  {
+    "question": "Where is the Verventech Srinagar campus located?",
+    "ground_truth": "The Verventech Srinagar campus is located in Srinagar, Jammu & Kashmir, India."
+  },
+  {
+    "question": "What is the duration of the DevOps course?",
+    "ground_truth": "The DevOps course at Verventech is a 3-month intensive program covering CI/CD, Docker, Kubernetes, and cloud platforms."
+  },
+  {
+    "question": "Does Verventech provide placement assistance?",
+    "ground_truth": "Yes, Verventech provides placement assistance to students who complete their training programs."
+  },
+  {
+    "question": "What tools are covered in the DevOps curriculum?",
+    "ground_truth": "The DevOps curriculum covers Git, Jenkins, Docker, Kubernetes, Terraform, Ansible, and AWS/Azure cloud platforms."
+  }
+]

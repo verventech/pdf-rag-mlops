@@ -1,0 +1,42 @@
+# =============================================================================
+# dvc.yaml — DVC Pipeline Definition
+# =============================================================================
+# Two stages form a quality-gated pipeline:
+#
+#   ingest ──▶ evaluate
+#
+# DVC hashes the deps, params, and outs to decide whether a stage needs
+# re-running.  Change a PDF in data/raw/ or tweak chunk_size in params.yaml
+# and `dvc repro` will re-run only the affected stages.
+# =============================================================================
+
+stages:
+
+  ingest:
+    cmd: python src/ingest.py
+    deps:
+      - src/ingest.py
+      - data/raw/                          # Any new/changed PDF triggers re-ingest
+    params:
+      - ingest.chunk_size
+      - ingest.chunk_overlap
+      - ingest.embedding_model
+      - ingest.collection_name
+    outs:
+      - data/processed/chromadb:           # The ChromaDB vector store directory
+          cache: true                      # DVC caches this so we can `dvc pull` it
+
+  evaluate:
+    cmd: python src/evaluate.py
+    deps:
+      - src/evaluate.py
+      - src/api.py
+      - data/processed/chromadb            # Depends on ingestion output
+      - data/eval/gold_set.json
+    params:
+      - evaluate.score_threshold
+      - evaluate.judge_model
+      - evaluate.judge_temperature
+    metrics:
+      - metrics.json:                      # evaluate.py can optionally write this
+          cache: false

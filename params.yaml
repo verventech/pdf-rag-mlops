@@ -1,0 +1,36 @@
+# =============================================================================
+# params.yaml — Single Source of Truth for the RAG MLOps Pipeline
+# =============================================================================
+# Every tunable knob lives here. DVC stages, Python scripts, and the
+# Jenkinsfile all read from this file so nothing is hard-coded.
+# =============================================================================
+
+# --- Data Ingestion -----------------------------------------------------------
+ingest:
+  pdf_dir: "data/raw"                       # Where raw PDFs are stored (DVC-tracked)
+  chroma_dir: "data/processed/chromadb"     # Persistent ChromaDB path (DVC-tracked)
+  collection_name: "pdf_knowledge"
+  chunk_size: 500                           # Characters per chunk
+  chunk_overlap: 50                         # Overlap between consecutive chunks
+  embedding_model: "all-MiniLM-L6-v2"      # SentenceTransformers model name
+
+# --- Inference API ------------------------------------------------------------
+api:
+  ollama_base_url: "http://ollama-service:11434"   # K8s service endpoint for Ollama
+  llm_model: "llama3"                              # Ollama model tag
+  temperature: 0.1
+  top_k_results: 3                                 # Number of chunks to retrieve
+  host: "0.0.0.0"
+  port: 8000
+
+# --- Evaluation (LLM-as-a-Judge) ---------------------------------------------
+evaluate:
+  gold_set_path: "data/eval/gold_set.json"  # Ground-truth Q&A pairs
+  score_threshold: 0.7                      # Minimum average judge score to pass
+  judge_model: "llama3"                     # Same local LLM acts as the Judge
+  judge_temperature: 0.0                    # Deterministic grading
+
+# --- MLflow Tracking ----------------------------------------------------------
+mlflow:
+  tracking_uri: "http://mlflow-service:5000"  # MLflow server on K3s
+  experiment_name: "rag-pdf-pipeline"
